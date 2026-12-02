@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 public class Main implements IClientMessageHandler {
@@ -47,6 +48,7 @@ public class Main implements IClientMessageHandler {
 
 
     private ComClient comClient;
+    private final AtomicBoolean clientStarted = new AtomicBoolean(false);
     private JComboBox<Statics.game> gameList;
     private JPanel configPanel;
     private JPanel configPanelPassive;
@@ -198,6 +200,9 @@ public class Main implements IClientMessageHandler {
         port.setText(String.valueOf(config.connection.port));
 
         create.addActionListener(e -> {
+            if (clientStarted.get()) {
+                return;
+            }
             isAdmin = true;
             name = playername.getText();
             log = Loggers.client(name);
@@ -205,6 +210,11 @@ public class Main implements IClientMessageHandler {
             config.connection.server = hostname.getText();
             config.connection.port = Integer.parseInt(port.getText());
             if (!playername.getText().trim().equals(Constants.EMPTY_STRING) && !port.getText().trim().equals(Constants.EMPTY_STRING)) {
+                if (!clientStarted.compareAndSet(false, true)) {
+                    return;
+                }
+                create.setEnabled(false);
+                join.setEnabled(false);
                 server = new BaseServer(config, new ComServer(config));
                 int nmbRetries = 15;
                 for (int i = 0; !server.comServer.listening && i < nmbRetries; i++) {
@@ -217,14 +227,23 @@ public class Main implements IClientMessageHandler {
                     }
                 }
                 if (server.comServer.listening) {
-                    create.setEnabled(false);
                     comClient = new ComClient(config, this);
+                } else {
+                    clientStarted.set(false);
+                    create.setEnabled(true);
+                    join.setEnabled(true);
                 }
             }
         });
 
 
         join.addActionListener(e -> {
+            if (playername.getText().trim().equals(Constants.EMPTY_STRING)
+                    || !clientStarted.compareAndSet(false, true)) {
+                return;
+            }
+            join.setEnabled(false);
+            create.setEnabled(false);
             name = playername.getText();
             new Thread(() -> {
                 name = playername.getText().trim();

@@ -47,6 +47,7 @@ public class DokoClient extends BaseClient implements IClientMessageHandler, IDi
     private DokoEndDialog endDialog;
     private Card mustPlay = null;
     private Assist assist;
+    private boolean cardPlayPending;
 
 
     public DokoClient(ComClient handler, List<String> players, Configuration c) {
@@ -259,41 +260,28 @@ public class DokoClient extends BaseClient implements IClientMessageHandler, IDi
                     }
                 } else {
                     if (wait4Player) {
+                        if (cardPlayPending) {
+                            return;
+                        }
                         if (c.other.bedienen) {
-                            boolean allowed = false;
+                            boolean allowed = true;
                             if (mustPlay != null) {
                                 if (mustPlay.trump) {
-                                    if (card.trump || assist.playerBucket.trumpf.isEmpty()) {
-                                        allowed = true;
-                                    }
+                                    allowed = card.trump || assist.playerBucket.trumpf.isEmpty();
                                 } else {
-                                    if (card.suit.equals(mustPlay.suit) || assist.playerBucket.getListBySuit(mustPlay.suit).isEmpty()) {
-                                        allowed = true;
-                                    }
-                                }
-                            } else {
-                                allowed = true;
-                            }
-                            if (allowed) {
-                                wait4Player = false;
-                                hand.remove(card);
-                                label.setVisible(false);
-                                handler.queueOut(new MessagePutCard(players.indexOf(c.connection.name), card));
-                                if (c.ui.redrawCards) {
-                                    createCardButtons(hand);
-                                } else {
-                                    log.debug("Card hand not redrawn after play");
+                                    allowed = card.suit.equals(mustPlay.suit)
+                                            || assist.playerBucket.getListBySuit(mustPlay.suit).isEmpty();
                                 }
                             }
-                        } else {
-                            wait4Player = false;
-                            hand.remove(card);
-                            label.setVisible(false);
-                            handler.queueOut(new MessagePutCard(players.indexOf(c.connection.name), card));
-                            if (c.ui.redrawCards) {
-                                createCardButtons(hand);
+                            if (!allowed) {
+                                gameMessageLabel.setText("Du musst bedienen.");
+                                return;
                             }
                         }
+                        wait4Player = false;
+                        cardPlayPending = true;
+                        gameMessageLabel.setText("Karte wird geprüft...");
+                        handler.queueOut(new MessagePutCard(players.indexOf(c.connection.name), card));
                     }
                 }
             }
@@ -349,6 +337,14 @@ public class DokoClient extends BaseClient implements IClientMessageHandler, IDi
                 }
                 case MessagePutCard.COMMAND: {
                     handlePutCard(message);
+                    break;
+                }
+                case MessageDisplayMessage.COMMAND: {
+                    if (cardPlayPending
+                            && new MessageDisplayMessage(message).getText().startsWith("Karte abgelehnt:")) {
+                        cardPlayPending = false;
+                        gameMessageLabel.setText("Karte wurde abgelehnt.");
+                    }
                     break;
                 }
                 case MessageCurrentStich.LAST: {
@@ -448,6 +444,23 @@ public class DokoClient extends BaseClient implements IClientMessageHandler, IDi
             MessagePutCard messagePutCard = new MessagePutCard(message);
             //log.info("player:" + i);
             Card card = messagePutCard.getCard(Statics.game.DOKO);
+            if (messagePutCard.getPlayerNumber() == ownNumber && hand != null) {
+                int cardNumber = card.cardNumber;
+                if (hand.removeIf(handCard -> handCard.cardNumber == cardNumber)) {
+                    cardMap.entrySet().stream()
+                            .filter(entry -> entry.getValue().cardNumber == cardNumber)
+                            .findFirst()
+                            .ifPresent(entry -> {
+                                JLabel cardLabel = entry.getKey();
+                                labelMap.remove(entry.getValue());
+                                cardMap.remove(cardLabel);
+                                panel.remove(cardLabel.getParent());
+                                panel.revalidate();
+                                panel.repaint();
+                            });
+                }
+                cardPlayPending = false;
+            }
             card.trump = DokoCards.isTrumpf(card, selectedGame);
             currentCardsOnTable++;
             if (currentCardsOnTable == 1) {
@@ -595,6 +608,7 @@ public class DokoClient extends BaseClient implements IClientMessageHandler, IDi
     protected void handleCards(Message message) {
         MessageCards messageCards = new MessageCards(message);
         selectedGame = NORMAL;
+        cardPlayPending = false;
         hand = messageCards.getCards(Statics.game.DOKO);
         super.handleCards(message);
 
@@ -609,6 +623,12 @@ public class DokoClient extends BaseClient implements IClientMessageHandler, IDi
         new Assist(hand, HERZ);
         new Assist(hand, KARO);
         */
+    }
+
+    @Override
+    protected void handleWait4Player(Message message) {
+        super.handleWait4Player(message);
+        cardPlayPending = false;
     }
 
     private void handleLastStich(Message message) {
