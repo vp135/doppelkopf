@@ -2,6 +2,8 @@
 /ComClient.log
 /ComServer.log
 /config.json
+/logs/
+/src/main/resources/logback.xml
 /DokoServer.log
 /Main.log
 /Players.log
